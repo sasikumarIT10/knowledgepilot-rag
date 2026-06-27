@@ -9,9 +9,11 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/knowledgepilot
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-knowledgepilot}
       - CHROMA_PERSIST_DIRECTORY=/app/data/chroma
       - UPLOAD_DIRECTORY=/app/data/uploads
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in your environment}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in your environment}
     volumes:
       - ./backend:/app
       - backend_data:/app/data
@@ -40,9 +42,9 @@ services:
     image: postgres:15-alpine
     container_name: knowledgepilot-db
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=knowledgepilot
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment}
+      - POSTGRES_DB=${POSTGRES_DB:-knowledgepilot}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:

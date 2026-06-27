@@ -30,13 +30,15 @@ async def lifespan(app: FastAPI):
 
 def create_application() -> FastAPI:
     """Create and configure the FastAPI application."""
+    is_production = settings.app_env == "production"
+
     app = FastAPI(
         title=settings.app_name,
         description="Enterprise Personal Knowledge Base powered by RAG",
         version="1.0.0",
-        docs_url="/api/docs",
-        redoc_url="/api/redoc",
-        openapi_url="/api/openapi.json",
+        docs_url=None if is_production else "/api/docs",
+        redoc_url=None if is_production else "/api/redoc",
+        openapi_url=None if is_production else "/api/openapi.json",
         lifespan=lifespan,
     )
 
@@ -45,8 +47,8 @@ def create_application() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Accept"],
     )
 
     # GZip Middleware
@@ -62,11 +64,6 @@ def create_application() -> FastAPI:
             "status": "healthy",
             "app": settings.app_name,
             "version": "1.0.0",
-            "environment": settings.app_env,
-            "llm_provider": settings.llm_provider,
-            "llm_configured": settings.has_valid_llm,
-            "google_configured": settings.has_valid_google_key,
-            "openai_configured": settings.has_valid_openai_key,
         }
 
     @app.get("/", tags=["Root"])

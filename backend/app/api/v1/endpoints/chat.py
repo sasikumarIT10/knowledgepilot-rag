@@ -78,18 +78,15 @@ async def chat(
         logger.warning("RAG configuration error", error=str(e))
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(e),
+            detail="The AI service is not properly configured. Please contact the administrator.",
         )
     except Exception as e:
         logger.error("RAG query failed", error=str(e))
         error_msg = str(e)
         if "invalid_api_key" in error_msg or "Incorrect API key" in error_msg:
-            detail = (
-                "Invalid API key. Update GOOGLE_API_KEY or OPENAI_API_KEY in backend/.env "
-                "(Google free key: https://aistudio.google.com/apikey)"
-            )
+            detail = "LLM API key is invalid or not configured. Please contact the administrator."
         else:
-            detail = f"Failed to generate response: {error_msg}"
+            detail = "Failed to generate response. Please try again later."
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=detail,
