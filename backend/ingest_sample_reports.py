@@ -60,7 +60,7 @@ async def ingest_file(filename: str):
         print(f"Created DB record with ID: {document_id}")
         
     # Trigger background task to process document
-    print(f"Processing and chunking document...")
+    print("Processing and chunking document...")
     await process_document_task(
         document_id=document_id,
         user_id=USER_ID,

@@ -163,6 +163,24 @@ class RAGPipeline:
             "total_tokens": total_tokens,
         }
 
+    @staticmethod
+    def _split_system_messages(
+        messages: list[dict[str, str]],
+    ) -> tuple[str, list[dict[str, str]]]:
+        """Separate the system message from user/assistant messages.
+
+        Used by Anthropic (and any future provider that takes ``system``
+        as a separate parameter rather than inside the messages list).
+        """
+        system_content = ""
+        other_messages: list[dict[str, str]] = []
+        for msg in messages:
+            if msg["role"] == "system":
+                system_content = msg["content"]
+            else:
+                other_messages.append(msg)
+        return system_content, other_messages
+
     def _get_openai_client(self) -> AsyncOpenAI:
         """Get or create OpenAI client."""
         if self._openai_client is None:
@@ -412,17 +430,8 @@ class RAGPipeline:
     ) -> tuple[str, dict[str, int]]:
         """Generate response using Anthropic."""
         client = self._get_anthropic_client()
-        
-        # Extract system message
-        system_content = ""
-        user_messages = []
-        
-        for msg in messages:
-            if msg["role"] == "system":
-                system_content = msg["content"]
-            else:
-                user_messages.append(msg)
-        
+        system_content, user_messages = self._split_system_messages(messages)
+
         response = await client.messages.create(
             model=self.model,
             system=system_content,
@@ -486,17 +495,8 @@ class RAGPipeline:
     ) -> AsyncGenerator[str, None]:
         """Stream response from Anthropic."""
         client = self._get_anthropic_client()
-        
-        # Extract system message
-        system_content = ""
-        user_messages = []
-        
-        for msg in messages:
-            if msg["role"] == "system":
-                system_content = msg["content"]
-            else:
-                user_messages.append(msg)
-        
+        system_content, user_messages = self._split_system_messages(messages)
+
         async with client.messages.stream(
             model=self.model,
             system=system_content,

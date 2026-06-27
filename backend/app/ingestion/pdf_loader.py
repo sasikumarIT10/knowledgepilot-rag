@@ -1,12 +1,12 @@
 """PDF document loader."""
 
-import asyncio
 from pathlib import Path
 from typing import Any
 
 from pypdf import PdfReader
 
 from app.ingestion.base_loader import BaseLoader, DocumentContent
+from app.utils.async_utils import run_sync
 
 
 class PDFLoader(BaseLoader):
@@ -17,10 +17,7 @@ class PDFLoader(BaseLoader):
     async def load(self, file_path: str | Path) -> DocumentContent:
         """Load and extract content from a PDF file."""
         file_path = Path(file_path)
-        
-        # Run in thread pool to avoid blocking
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, self._load_sync, file_path)
+        return await run_sync(self._load_sync, file_path)
     
     def _load_sync(self, file_path: Path) -> DocumentContent:
         """Synchronous PDF loading."""
@@ -56,11 +53,7 @@ class PDFLoader(BaseLoader):
     async def extract_metadata(self, file_path: str | Path) -> dict[str, Any]:
         """Extract metadata from a PDF file."""
         file_path = Path(file_path)
-        
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(
-            None, self._extract_metadata_from_file, file_path
-        )
+        return await run_sync(self._extract_metadata_from_file, file_path)
     
     def _extract_metadata_from_file(self, file_path: Path) -> dict[str, Any]:
         """Extract metadata from PDF file."""

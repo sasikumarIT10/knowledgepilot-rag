@@ -1,11 +1,9 @@
 """Sentence Transformers embeddings provider."""
 
-import asyncio
-from typing import Any
-
 import structlog
 
 from app.embeddings.embedder import BaseEmbedder
+from app.utils.async_utils import run_sync
 
 logger = structlog.get_logger()
 
@@ -72,8 +70,7 @@ class SentenceTransformerEmbedder(BaseEmbedder):
         if not text or not text.strip():
             return [0.0] * self.dimension
         
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, self._embed_sync, text)
+        return await run_sync(self._embed_sync, text)
     
     def _embed_sync(self, text: str) -> list[float]:
         """Synchronous embedding."""
@@ -94,8 +91,7 @@ class SentenceTransformerEmbedder(BaseEmbedder):
         if not texts:
             return []
         
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, self._embed_batch_sync, texts)
+        return await run_sync(self._embed_batch_sync, texts)
     
     def _embed_batch_sync(self, texts: list[str]) -> list[list[float]]:
         """Synchronous batch embedding."""

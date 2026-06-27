@@ -1,8 +1,5 @@
 """OpenAI embeddings provider."""
 
-import asyncio
-from typing import Any
-
 import structlog
 from openai import AsyncOpenAI
 from tenacity import (

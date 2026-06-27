@@ -7,7 +7,7 @@ from fastapi import APIRouter
 from sqlalchemy import select, func
 
 from app.core.dependencies import DbSession, CurrentUser
-from app.db.models import Document, Chunk, ChatSession, ChatMessage, Analytics
+from app.db.models import Document, Chunk, ChatSession, ChatMessage
 from app.schemas.analytics import (
     AnalyticsResponse,
     AnalyticsSummary,

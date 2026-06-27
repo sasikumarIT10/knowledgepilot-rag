@@ -1,7 +1,6 @@
 """Chat endpoints for RAG queries."""
 
 import json
-import time
 from typing import AsyncGenerator
 
 import structlog
@@ -10,20 +9,44 @@ from fastapi.responses import StreamingResponse
 
 from app.config import settings
 from app.core.dependencies import DbSession, CurrentUser
+from app.db.models import ChatSession
 from app.schemas.chat import (
     ChatRequest,
     ChatResponse,
     ChatSessionResponse,
     ChatSessionListResponse,
     ChatHistoryResponse,
-    ChatMessageResponse,
     SourceCitation,
 )
 from app.services.chat_service import ChatService
 from app.rag.rag_pipeline import RAGPipeline
+from app.utils.http_guards import require_found
 
 logger = structlog.get_logger()
 router = APIRouter()
+
+
+async def _resolve_or_create_session(
+    chat_service: ChatService,
+    request: ChatRequest,
+    user_id: str,
+) -> tuple[ChatSession, list[dict] | None]:
+    """Return an existing session (with history) or create a new one."""
+    session = None
+    conversation_history = None
+
+    if request.session_id:
+        session = await chat_service.get_session(request.session_id, user_id)
+        if session:
+            conversation_history = await chat_service.get_recent_context(
+                session.id, max_messages=10
+            )
+
+    if not session:
+        title = await chat_service.generate_title_from_message(request.message)
+        session = await chat_service.create_session(user_id, title)
+
+    return session, conversation_history
 
 
 @router.post("", response_model=ChatResponse)
@@ -33,25 +56,10 @@ async def chat(
     current_user: CurrentUser,
 ):
     """Send a message and get a RAG-powered response."""
-    start_time = time.time()
-    
     chat_service = ChatService(db)
-    
-    # Get or create session
-    session = None
-    conversation_history = None
-    
-    if request.session_id:
-        session = await chat_service.get_session(request.session_id, current_user.id)
-        if session:
-            conversation_history = await chat_service.get_recent_context(
-                session.id, max_messages=10
-            )
-    
-    if not session:
-        # Create new session
-        title = await chat_service.generate_title_from_message(request.message)
-        session = await chat_service.create_session(current_user.id, title)
+    session, conversation_history = await _resolve_or_create_session(
+        chat_service, request, current_user.id
+    )
     
     # Save user message
     await chat_service.add_message(
@@ -129,21 +137,9 @@ async def chat_stream(
 ):
     """Send a message and get a streaming RAG-powered response."""
     chat_service = ChatService(db)
-    
-    # Get or create session
-    session = None
-    conversation_history = None
-    
-    if request.session_id:
-        session = await chat_service.get_session(request.session_id, current_user.id)
-        if session:
-            conversation_history = await chat_service.get_recent_context(
-                session.id, max_messages=10
-            )
-    
-    if not session:
-        title = await chat_service.generate_title_from_message(request.message)
-        session = await chat_service.create_session(current_user.id, title)
+    session, conversation_history = await _resolve_or_create_session(
+        chat_service, request, current_user.id
+    )
     
     # Save user message
     await chat_service.add_message(
@@ -235,14 +231,7 @@ async def get_session_history(
     chat_service = ChatService(db)
     
     history = await chat_service.get_history(session_id, current_user.id)
-    
-    if not history:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Session not found",
-        )
-    
-    return history
+    return require_found(history, detail="Session not found")
 
 
 @router.patch("/sessions/{session_id}", response_model=ChatSessionResponse)
@@ -254,15 +243,10 @@ async def update_session(
 ):
     """Update chat session title."""
     chat_service = ChatService(db)
-    
-    session = await chat_service.get_session(session_id, current_user.id)
-    
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Session not found",
-        )
-    
+    session = require_found(
+        await chat_service.get_session(session_id, current_user.id),
+        detail="Session not found",
+    )
     updated_session = await chat_service.update_session_title(session, title)
     
     # Get message count
@@ -285,15 +269,10 @@ async def delete_session(
 ):
     """Delete a chat session."""
     chat_service = ChatService(db)
-    
-    session = await chat_service.get_session(session_id, current_user.id)
-    
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Session not found",
-        )
-    
+    session = require_found(
+        await chat_service.get_session(session_id, current_user.id),
+        detail="Session not found",
+    )
     await chat_service.delete_session(session)
     
     logger.info("Chat session deleted", session_id=session_id, user_id=current_user.id)

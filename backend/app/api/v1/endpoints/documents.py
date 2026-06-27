@@ -1,6 +1,5 @@
 """Document management endpoints."""
 
-import uuid
 from pathlib import Path
 
 import structlog
@@ -19,10 +18,20 @@ from app.services.document_service import DocumentService
 from app.ingestion.document_processor import DocumentProcessor
 from app.chunking.chunker import Chunker, ChunkingStrategy
 from app.embeddings.embedder import Embedder
+from app.utils.http_guards import require_found
 from app.vectordb.vector_store import VectorStore
 
 logger = structlog.get_logger()
 router = APIRouter()
+
+
+async def _delete_document_vectors(document_id: str) -> None:
+    """Best-effort removal of a document's vectors from the vector store."""
+    try:
+        vector_store = await VectorStore.get_default()
+        await vector_store.delete_by_metadata({"document_id": document_id})
+    except Exception as e:
+        logger.warning("Failed to delete vectors from vector store", error=str(e))
 
 
 async def process_document_task(
@@ -285,14 +294,10 @@ async def get_document(
     """Get a specific document."""
     doc_service = DocumentService(db)
     
-    document = await doc_service.get_by_id(document_id, current_user.id)
-    
-    if not document:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found",
-        )
-    
+    document = require_found(
+        await doc_service.get_by_id(document_id, current_user.id),
+        detail="Document not found",
+    )
     return DocumentResponse.model_validate(document)
 
 
@@ -305,14 +310,11 @@ async def get_document_status(
     """Get document processing status."""
     doc_service = DocumentService(db)
     
-    document = await doc_service.get_by_id(document_id, current_user.id)
-    
-    if not document:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found",
-        )
-    
+    document = require_found(
+        await doc_service.get_by_id(document_id, current_user.id),
+        detail="Document not found",
+    )
+
     # Calculate progress
     progress = 0.0
     if document.status == "completed":
@@ -361,23 +363,12 @@ async def delete_document(
 ):
     """Delete a document and all associated data."""
     doc_service = DocumentService(db)
-    
-    document = await doc_service.get_by_id(document_id, current_user.id)
-    
-    if not document:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found",
-        )
-    
-    # Delete from vector store
-    try:
-        vector_store = await VectorStore.get_default()
-        await vector_store.delete_by_metadata({"document_id": document_id})
-    except Exception as e:
-        logger.warning("Failed to delete from vector store", error=str(e))
-    
-    # Delete document (cascades to chunks)
+    document = require_found(
+        await doc_service.get_by_id(document_id, current_user.id),
+        detail="Document not found",
+    )
+
+    await _delete_document_vectors(document_id)
     await doc_service.delete(document)
     
     logger.info("Document deleted", document_id=document_id, user_id=current_user.id)
@@ -392,21 +383,12 @@ async def reindex_document(
 ):
     """Re-process and re-index a document."""
     doc_service = DocumentService(db)
-    
-    document = await doc_service.get_by_id(document_id, current_user.id)
-    
-    if not document:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found",
-        )
-    
-    # Delete existing vectors
-    try:
-        vector_store = await VectorStore.get_default()
-        await vector_store.delete_by_metadata({"document_id": document_id})
-    except Exception as e:
-        logger.warning("Failed to delete existing vectors", error=str(e))
+    document = require_found(
+        await doc_service.get_by_id(document_id, current_user.id),
+        detail="Document not found",
+    )
+
+    await _delete_document_vectors(document_id)
     
     # Reset document status
     await doc_service.update_status(

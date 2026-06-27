@@ -34,6 +34,25 @@ class SearchResponse(BaseModel):
     total: int
 
 
+def _format_search_results(raw_results: list[dict]) -> list[SearchResult]:
+    """Convert raw retriever dicts to ``SearchResult`` response objects."""
+    formatted: list[SearchResult] = []
+    for result in raw_results:
+        metadata = result.get("metadata", {})
+        formatted.append(
+            SearchResult(
+                id=result["id"],
+                content=result["content"],
+                score=result["score"],
+                document_id=metadata.get("document_id"),
+                document_name=metadata.get("document_name"),
+                page_number=metadata.get("page_number"),
+                chunk_index=metadata.get("chunk_index"),
+            )
+        )
+    return formatted
+
+
 class VectorSearchVisualization(BaseModel):
     """Vector search visualization data."""
     
@@ -66,22 +85,7 @@ async def search_documents(
         filter_document_ids=doc_id_list,
     )
     
-    # Format results
-    search_results = []
-    for result in results:
-        metadata = result.get("metadata", {})
-        search_results.append(
-            SearchResult(
-                id=result["id"],
-                content=result["content"],
-                score=result["score"],
-                document_id=metadata.get("document_id"),
-                document_name=metadata.get("document_name"),
-                page_number=metadata.get("page_number"),
-                chunk_index=metadata.get("chunk_index"),
-            )
-        )
-    
+    search_results = _format_search_results(results)
     return SearchResponse(
         query=q,
         results=search_results,
@@ -107,21 +111,7 @@ async def hybrid_search(
         keyword_weight=keyword_weight,
     )
     
-    search_results = []
-    for result in results:
-        metadata = result.get("metadata", {})
-        search_results.append(
-            SearchResult(
-                id=result["id"],
-                content=result["content"],
-                score=result["score"],
-                document_id=metadata.get("document_id"),
-                document_name=metadata.get("document_name"),
-                page_number=metadata.get("page_number"),
-                chunk_index=metadata.get("chunk_index"),
-            )
-        )
-    
+    search_results = _format_search_results(results)
     return SearchResponse(
         query=q,
         results=search_results,

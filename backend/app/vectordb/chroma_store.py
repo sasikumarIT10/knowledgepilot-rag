@@ -1,6 +1,5 @@
 """ChromaDB vector store implementation."""
 
-import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +8,7 @@ import chromadb
 from chromadb.config import Settings as ChromaSettings
 
 from app.config import settings
+from app.utils.async_utils import run_sync
 from app.vectordb.vector_store import BaseVectorStore, SearchResult
 
 logger = structlog.get_logger()
@@ -41,10 +41,21 @@ class ChromaVectorStore(BaseVectorStore):
         
         self.collection = None
     
+    @staticmethod
+    def _clean_metadata(metadatas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Sanitise metadata dicts for ChromaDB (no ``None`` or complex values)."""
+        cleaned: list[dict[str, Any]] = []
+        for meta in metadatas:
+            cleaned.append({
+                k: (str(v) if isinstance(v, (list, dict)) else v)
+                for k, v in meta.items()
+                if v is not None
+            })
+        return cleaned
+
     async def create_collection(self) -> None:
         """Create or get the collection."""
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, self._create_collection_sync)
+        await run_sync(self._create_collection_sync)
     
     def _create_collection_sync(self) -> None:
         """Synchronous collection creation."""
@@ -61,8 +72,7 @@ class ChromaVectorStore(BaseVectorStore):
     
     async def delete_collection(self) -> None:
         """Delete the collection."""
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, self._delete_collection_sync)
+        await run_sync(self._delete_collection_sync)
     
     def _delete_collection_sync(self) -> None:
         """Synchronous collection deletion."""
@@ -83,16 +93,7 @@ class ChromaVectorStore(BaseVectorStore):
         """Add vectors to the store."""
         if not ids:
             return
-        
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(
-            None,
-            self._add_sync,
-            ids,
-            embeddings,
-            contents,
-            metadatas,
-        )
+        await run_sync(self._add_sync, ids, embeddings, contents, metadatas)
     
     def _add_sync(
         self,
@@ -105,20 +106,8 @@ class ChromaVectorStore(BaseVectorStore):
         if self.collection is None:
             self._create_collection_sync()
         
-        # Clean metadata (ChromaDB doesn't support None values)
-        clean_metadatas = None
-        if metadatas:
-            clean_metadatas = []
-            for meta in metadatas:
-                clean_meta = {}
-                for k, v in meta.items():
-                    if v is not None:
-                        if isinstance(v, (list, dict)):
-                            clean_meta[k] = str(v)
-                        else:
-                            clean_meta[k] = v
-                clean_metadatas.append(clean_meta)
-        
+        clean_metadatas = self._clean_metadata(metadatas) if metadatas else None
+
         self.collection.add(
             ids=ids,
             embeddings=embeddings,
@@ -138,16 +127,7 @@ class ChromaVectorStore(BaseVectorStore):
         """Update existing vectors."""
         if not ids:
             return
-        
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(
-            None,
-            self._update_sync,
-            ids,
-            embeddings,
-            contents,
-            metadatas,
-        )
+        await run_sync(self._update_sync, ids, embeddings, contents, metadatas)
     
     def _update_sync(
         self,
@@ -169,15 +149,7 @@ class ChromaVectorStore(BaseVectorStore):
             update_kwargs["documents"] = contents
         
         if metadatas:
-            clean_metadatas = []
-            for meta in metadatas:
-                clean_meta = {
-                    k: (str(v) if isinstance(v, (list, dict)) else v)
-                    for k, v in meta.items()
-                    if v is not None
-                }
-                clean_metadatas.append(clean_meta)
-            update_kwargs["metadatas"] = clean_metadatas
+            update_kwargs["metadatas"] = self._clean_metadata(metadatas)
         
         self.collection.update(**update_kwargs)
     
@@ -185,9 +157,7 @@ class ChromaVectorStore(BaseVectorStore):
         """Delete vectors by ID."""
         if not ids:
             return
-        
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, self._delete_sync, ids)
+        await run_sync(self._delete_sync, ids)
     
     def _delete_sync(self, ids: list[str]) -> None:
         """Synchronous delete operation."""
@@ -204,14 +174,7 @@ class ChromaVectorStore(BaseVectorStore):
         filter_metadata: dict[str, Any] | None = None,
     ) -> list[SearchResult]:
         """Search for similar vectors."""
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(
-            None,
-            self._search_sync,
-            query_embedding,
-            top_k,
-            filter_metadata,
-        )
+        return await run_sync(self._search_sync, query_embedding, top_k, filter_metadata)
     
     def _search_sync(
         self,
@@ -267,9 +230,7 @@ class ChromaVectorStore(BaseVectorStore):
         """Get vectors by their IDs."""
         if not ids:
             return []
-        
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, self._get_by_ids_sync, ids)
+        return await run_sync(self._get_by_ids_sync, ids)
     
     def _get_by_ids_sync(self, ids: list[str]) -> list[SearchResult]:
         """Synchronous get by IDs operation."""
@@ -298,8 +259,7 @@ class ChromaVectorStore(BaseVectorStore):
     
     async def count(self) -> int:
         """Get the total number of vectors."""
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, self._count_sync)
+        return await run_sync(self._count_sync)
     
     def _count_sync(self) -> int:
         """Synchronous count operation."""
@@ -312,12 +272,7 @@ class ChromaVectorStore(BaseVectorStore):
         filter_metadata: dict[str, Any],
     ) -> int:
         """Delete vectors matching metadata filter."""
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(
-            None,
-            self._delete_by_metadata_sync,
-            filter_metadata,
-        )
+        return await run_sync(self._delete_by_metadata_sync, filter_metadata)
     
     def _delete_by_metadata_sync(
         self,

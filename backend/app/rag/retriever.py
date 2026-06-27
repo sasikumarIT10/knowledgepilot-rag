@@ -5,7 +5,7 @@ from typing import Any
 
 from app.config import settings
 from app.embeddings.embedder import Embedder
-from app.vectordb.vector_store import VectorStore, SearchResult
+from app.vectordb.vector_store import VectorStore
 
 logger = structlog.get_logger()
 
