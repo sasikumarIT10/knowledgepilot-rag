@@ -5,7 +5,7 @@ from typing import Any
 
 from app.config import settings
 from app.embeddings.embedder import Embedder
-from app.vectordb.vector_store import VectorStore, SearchResult
+from app.vectordb.vector_store import VectorStore
 
 logger = structlog.get_logger()
 
@@ -171,7 +171,7 @@ class Retriever:
             top_k: Number of results to return after reranking.
             
         Returns:
-            Reranked results.
+            Reranked results (original order preserved if reranking fails).
         """
         if not settings.rag_rerank_enabled:
             return results[:top_k] if top_k else results
@@ -202,9 +202,21 @@ class Retriever:
             logger.info("Reranked results", count=len(results))
             
         except ImportError:
-            logger.warning("Cross-encoder not available, skipping reranking")
+            logger.warning(
+                "sentence-transformers CrossEncoder not installed — "
+                "reranking is enabled in config but cannot run. "
+                "Install with: pip install sentence-transformers"
+            )
+            for result in results:
+                result["rerank_skipped"] = True
         except Exception as e:
-            logger.error("Reranking failed", error=str(e))
+            logger.error(
+                "Reranking failed — returning results in original retrieval order",
+                error=str(e),
+                exc_info=True,
+            )
+            for result in results:
+                result["rerank_skipped"] = True
         
         return results[:top_k]
     
