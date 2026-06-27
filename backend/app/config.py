@@ -1,5 +1,6 @@
 """Application configuration using Pydantic Settings."""
 
+import secrets
 from functools import lru_cache
 from typing import Literal
 
@@ -20,8 +21,8 @@ class Settings(BaseSettings):
     # Application
     app_name: str = "KnowledgePilot AI"
     app_env: Literal["development", "staging", "production"] = "development"
-    debug: bool = True
-    secret_key: str = "change-me-in-production"
+    debug: bool = False
+    secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
     api_version: str = "v1"
 
     # Server
@@ -36,7 +37,7 @@ class Settings(BaseSettings):
     redis_url: str | None = None
 
     # JWT
-    jwt_secret_key: str = "jwt-secret-change-in-production"
+    jwt_secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
