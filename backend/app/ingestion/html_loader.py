@@ -1,6 +1,5 @@
 """HTML document loader."""
 
-import asyncio
 import re
 from pathlib import Path
 from typing import Any
@@ -8,6 +7,7 @@ from typing import Any
 from bs4 import BeautifulSoup
 
 from app.ingestion.base_loader import BaseLoader, DocumentContent
+from app.utils.async_utils import run_sync
 
 
 class HTMLLoader(BaseLoader):
@@ -18,9 +18,7 @@ class HTMLLoader(BaseLoader):
     async def load(self, file_path: str | Path) -> DocumentContent:
         """Load and extract content from an HTML file."""
         file_path = Path(file_path)
-        
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, self._load_sync, file_path)
+        return await run_sync(self._load_sync, file_path)
     
     def _load_sync(self, file_path: Path) -> DocumentContent:
         """Synchronous HTML loading."""
@@ -56,11 +54,7 @@ class HTMLLoader(BaseLoader):
     async def extract_metadata(self, file_path: str | Path) -> dict[str, Any]:
         """Extract metadata from an HTML file."""
         file_path = Path(file_path)
-        
-        loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(
-            None, self._extract_metadata_from_file, file_path
-        )
+        return await run_sync(self._extract_metadata_from_file, file_path)
     
     def _extract_metadata_from_file(self, file_path: Path) -> dict[str, Any]:
         """Extract metadata from HTML file."""
