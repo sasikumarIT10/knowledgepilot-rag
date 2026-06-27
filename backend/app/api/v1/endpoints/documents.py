@@ -1,6 +1,5 @@
 """Document management endpoints."""
 
-import uuid
 from pathlib import Path
 
 import structlog
@@ -39,129 +38,145 @@ async def process_document_task(
     engine = create_async_engine(db_url)
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     
-    async with async_session() as db:
-        doc_service = DocumentService(db)
-        
-        try:
-            if not settings.has_valid_openai_key:
-                logger.warning(
-                    "OpenAI API key is not configured. Proceeding with deterministic mock embeddings for demo purposes."
-                )
+    try:
+        async with async_session() as db:
+            doc_service = DocumentService(db)
             
-            # Get document
-            document = await doc_service.get_by_id(document_id, user_id)
-            if not document:
-                logger.error("Document not found for processing", document_id=document_id)
-                return
-            
-            # Update status to processing
-            await doc_service.update_status(document, "processing")
-            await db.commit()
-            
-            # Step 1: Extract content
-            processor = DocumentProcessor()
-            content = await processor.process(file_path)
-            
-            # Update page count
-            await doc_service.update_status(
-                document,
-                "processing",
-                page_count=content.page_count,
-            )
-            await db.commit()
-            
-            # Step 2: Chunk content
-            chunker = Chunker.create(
-                strategy=ChunkingStrategy.RECURSIVE,
-                chunk_size=settings.chunk_size,
-                chunk_overlap=settings.chunk_overlap,
-            )
-            
-            if content.pages:
-                chunks = chunker.chunk_with_pages(content.pages, content.metadata)
-            else:
-                chunks = chunker.chunk(content.text, content.metadata)
-            
-            # Step 3: Save chunks to database
-            chunk_dicts = [
-                {
-                    "content": chunk.content,
-                    "page_number": chunk.metadata.get("page_number"),
-                    "start_char": chunk.start_char,
-                    "end_char": chunk.end_char,
-                    "metadata": chunk.metadata,
-                }
-                for chunk in chunks
-            ]
-            
-            db_chunks = await doc_service.add_chunks(document_id, chunk_dicts)
-            await db.commit()
-            
-            # Step 4: Generate embeddings
-            embedder = Embedder.get_default()
-            chunk_texts = [chunk.content for chunk in chunks]
-            embeddings = await embedder.embed_batch(chunk_texts)
-            
-            # Step 5: Store in vector database
-            vector_store = await VectorStore.get_default()
-            
-            chunk_ids = [c.id for c in db_chunks]
-            metadatas = [
-                {
-                    "document_id": document_id,
-                    "document_name": document.original_filename,
-                    "user_id": user_id,
-                    "chunk_index": i,
-                    "page_number": chunk.metadata.get("page_number"),
-                    "file_type": document.file_type,
-                }
-                for i, chunk in enumerate(chunks)
-            ]
-            
-            await vector_store.add(
-                ids=chunk_ids,
-                embeddings=embeddings,
-                contents=chunk_texts,
-                metadatas=metadatas,
-            )
-            
-            # Update chunk embedding status
-            await doc_service.update_chunk_embeddings(
-                chunk_ids=chunk_ids,
-                embedding_ids=chunk_ids,
-            )
-            
-            # Update document status to completed
-            await doc_service.update_status(
-                document,
-                "completed",
-                chunk_count=len(chunks),
-                embedding_count=len(embeddings),
-            )
-            await db.commit()
-            
-            logger.info(
-                "Document processing completed",
-                document_id=document_id,
-                chunks=len(chunks),
-            )
-            
-        except Exception as e:
-            logger.error(
-                "Document processing failed",
-                document_id=document_id,
-                error=str(e),
-            )
-            
-            # Update status to failed
-            document = await doc_service.get_by_id(document_id, user_id)
-            if document:
+            try:
+                if not settings.has_valid_openai_key:
+                    logger.warning(
+                        "OpenAI API key is not configured. Proceeding with deterministic mock embeddings for demo purposes."
+                    )
+                
+                # Get document
+                document = await doc_service.get_by_id(document_id, user_id)
+                if not document:
+                    logger.error(
+                        "Document not found for processing — it may have been "
+                        "deleted between upload and background task execution",
+                        document_id=document_id,
+                        user_id=user_id,
+                    )
+                    return
+                
+                # Update status to processing
+                await doc_service.update_status(document, "processing")
+                await db.commit()
+                
+                # Step 1: Extract content
+                processor = DocumentProcessor()
+                content = await processor.process(file_path)
+                
+                # Update page count
                 await doc_service.update_status(
                     document,
-                    "failed",
-                    error_message=str(e),
+                    "processing",
+                    page_count=content.page_count,
                 )
                 await db.commit()
+                
+                # Step 2: Chunk content
+                chunker = Chunker.create(
+                    strategy=ChunkingStrategy.RECURSIVE,
+                    chunk_size=settings.chunk_size,
+                    chunk_overlap=settings.chunk_overlap,
+                )
+                
+                if content.pages:
+                    chunks = chunker.chunk_with_pages(content.pages, content.metadata)
+                else:
+                    chunks = chunker.chunk(content.text, content.metadata)
+                
+                # Step 3: Save chunks to database
+                chunk_dicts = [
+                    {
+                        "content": chunk.content,
+                        "page_number": chunk.metadata.get("page_number"),
+                        "start_char": chunk.start_char,
+                        "end_char": chunk.end_char,
+                        "metadata": chunk.metadata,
+                    }
+                    for chunk in chunks
+                ]
+                
+                db_chunks = await doc_service.add_chunks(document_id, chunk_dicts)
+                await db.commit()
+                
+                # Step 4: Generate embeddings
+                embedder = Embedder.get_default()
+                chunk_texts = [chunk.content for chunk in chunks]
+                embeddings = await embedder.embed_batch(chunk_texts)
+                
+                # Step 5: Store in vector database
+                vector_store = await VectorStore.get_default()
+                
+                chunk_ids = [c.id for c in db_chunks]
+                metadatas = [
+                    {
+                        "document_id": document_id,
+                        "document_name": document.original_filename,
+                        "user_id": user_id,
+                        "chunk_index": i,
+                        "page_number": chunk.metadata.get("page_number"),
+                        "file_type": document.file_type,
+                    }
+                    for i, chunk in enumerate(chunks)
+                ]
+                
+                await vector_store.add(
+                    ids=chunk_ids,
+                    embeddings=embeddings,
+                    contents=chunk_texts,
+                    metadatas=metadatas,
+                )
+                
+                # Update chunk embedding status
+                await doc_service.update_chunk_embeddings(
+                    chunk_ids=chunk_ids,
+                    embedding_ids=chunk_ids,
+                )
+                
+                # Update document status to completed
+                await doc_service.update_status(
+                    document,
+                    "completed",
+                    chunk_count=len(chunks),
+                    embedding_count=len(embeddings),
+                )
+                await db.commit()
+                
+                logger.info(
+                    "Document processing completed",
+                    document_id=document_id,
+                    chunks=len(chunks),
+                )
+                
+            except Exception as e:
+                logger.error(
+                    "Document processing failed",
+                    document_id=document_id,
+                    error=str(e),
+                    exc_info=True,
+                )
+                
+                # Update status to failed
+                try:
+                    document = await doc_service.get_by_id(document_id, user_id)
+                    if document:
+                        await doc_service.update_status(
+                            document,
+                            "failed",
+                            error_message=str(e),
+                        )
+                        await db.commit()
+                except Exception as status_err:
+                    logger.error(
+                        "Failed to update document status to 'failed'",
+                        document_id=document_id,
+                        error=str(status_err),
+                    )
+    finally:
+        await engine.dispose()
 
 
 @router.post("/upload", response_model=DocumentUploadResponse)
@@ -373,9 +388,19 @@ async def delete_document(
     # Delete from vector store
     try:
         vector_store = await VectorStore.get_default()
-        await vector_store.delete_by_metadata({"document_id": document_id})
+        deleted_count = await vector_store.delete_by_metadata({"document_id": document_id})
+        logger.info(
+            "Deleted vectors from store",
+            document_id=document_id,
+            deleted_count=deleted_count,
+        )
     except Exception as e:
-        logger.warning("Failed to delete from vector store", error=str(e))
+        logger.error(
+            "Failed to delete vectors from store — proceeding with database deletion",
+            document_id=document_id,
+            error=str(e),
+            exc_info=True,
+        )
     
     # Delete document (cascades to chunks)
     await doc_service.delete(document)
@@ -404,9 +429,23 @@ async def reindex_document(
     # Delete existing vectors
     try:
         vector_store = await VectorStore.get_default()
-        await vector_store.delete_by_metadata({"document_id": document_id})
+        deleted_count = await vector_store.delete_by_metadata({"document_id": document_id})
+        logger.info(
+            "Cleared existing vectors for reindex",
+            document_id=document_id,
+            deleted_count=deleted_count,
+        )
     except Exception as e:
-        logger.warning("Failed to delete existing vectors", error=str(e))
+        logger.error(
+            "Failed to delete existing vectors before reindex",
+            document_id=document_id,
+            error=str(e),
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to clear existing vectors. Reindex aborted to prevent duplicates.",
+        )
     
     # Reset document status
     await doc_service.update_status(

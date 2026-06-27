@@ -1,7 +1,6 @@
 """Chat endpoints for RAG queries."""
 
 import json
-import time
 from typing import AsyncGenerator
 
 import structlog
@@ -16,7 +15,6 @@ from app.schemas.chat import (
     ChatSessionResponse,
     ChatSessionListResponse,
     ChatHistoryResponse,
-    ChatMessageResponse,
     SourceCitation,
 )
 from app.services.chat_service import ChatService
@@ -33,8 +31,6 @@ async def chat(
     current_user: CurrentUser,
 ):
     """Send a message and get a RAG-powered response."""
-    start_time = time.time()
-    
     chat_service = ChatService(db)
     
     # Get or create session
@@ -194,8 +190,33 @@ async def chat_stream(
             )
             
         except Exception as e:
-            logger.error("Streaming RAG query failed", error=str(e))
-            yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
+            logger.error(
+                "Streaming RAG query failed",
+                session_id=session.id,
+                error=str(e),
+                exc_info=True,
+            )
+            error_detail = str(e)
+            if "invalid_api_key" in error_detail or "Incorrect API key" in error_detail:
+                error_detail = (
+                    "Invalid API key. Update GOOGLE_API_KEY or OPENAI_API_KEY in backend/.env"
+                )
+            yield f"data: {json.dumps({'type': 'error', 'error': error_detail})}\n\n"
+            
+            # Persist error context so the session history reflects the failure
+            try:
+                await chat_service.add_message(
+                    session_id=session.id,
+                    role="assistant",
+                    content=f"[Error: Failed to generate response — {error_detail}]",
+                    confidence_score=0.0,
+                )
+            except Exception as save_err:
+                logger.error(
+                    "Failed to save error message to chat session",
+                    session_id=session.id,
+                    error=str(save_err),
+                )
     
     return StreamingResponse(
         generate(),

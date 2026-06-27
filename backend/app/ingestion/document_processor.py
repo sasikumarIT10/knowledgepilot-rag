@@ -102,7 +102,9 @@ class DocumentProcessor:
             file_path: Path to the document file.
             
         Returns:
-            Dictionary of metadata.
+            Dictionary of metadata. If extraction fails, the dict will
+            contain a ``_metadata_error`` key describing the problem so
+            callers can detect partial results.
         """
         file_path = Path(file_path)
         
@@ -114,12 +116,16 @@ class DocumentProcessor:
         try:
             return await loader.extract_metadata(file_path)
         except Exception as e:
-            logger.warning(
+            logger.error(
                 "Failed to extract metadata",
                 file_path=str(file_path),
                 error=str(e),
+                exc_info=True,
             )
-            return {"file_name": file_path.name}
+            return {
+                "file_name": file_path.name,
+                "_metadata_error": str(e),
+            }
     
     async def batch_process(
         self,

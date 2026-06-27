@@ -5,13 +5,15 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import select, func, delete
+import structlog
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import settings
 from app.db.models import Document, Chunk
 from app.schemas.document import DocumentListResponse, DocumentResponse
+
+logger = structlog.get_logger()
 
 
 class DocumentService:
@@ -113,7 +115,11 @@ class DocumentService:
         file_content: bytes,
         original_filename: str,
     ) -> tuple[str, str]:
-        """Save uploaded file to disk and return (filename, file_path)."""
+        """Save uploaded file to disk and return (filename, file_path).
+
+        Raises:
+            OSError: If the file cannot be written to disk.
+        """
         # Create user directory
         user_dir = self.upload_dir / user_id
         user_dir.mkdir(parents=True, exist_ok=True)
@@ -124,8 +130,23 @@ class DocumentService:
         file_path = user_dir / unique_filename
 
         # Write file
-        with open(file_path, "wb") as f:
-            f.write(file_content)
+        try:
+            with open(file_path, "wb") as f:
+                f.write(file_content)
+        except OSError as e:
+            logger.error(
+                "Failed to write uploaded file to disk",
+                file_path=str(file_path),
+                user_id=user_id,
+                error=str(e),
+            )
+            # Clean up partial file if it exists
+            if file_path.exists():
+                try:
+                    file_path.unlink()
+                except OSError:
+                    pass
+            raise
 
         return unique_filename, str(file_path)
 
@@ -202,11 +223,24 @@ class DocumentService:
         await self.db.flush()
 
     async def delete(self, document: Document) -> None:
-        """Delete a document and its associated files."""
+        """Delete a document and its associated files.
+
+        File removal errors are logged but do not prevent the database
+        record from being deleted, avoiding orphaned DB rows when the
+        underlying file is already gone or inaccessible.
+        """
         # Delete file from disk
-        if os.path.exists(document.file_path):
-            os.remove(document.file_path)
-        
+        try:
+            if os.path.exists(document.file_path):
+                os.remove(document.file_path)
+        except OSError as e:
+            logger.warning(
+                "Failed to remove document file from disk",
+                document_id=document.id,
+                file_path=document.file_path,
+                error=str(e),
+            )
+
         # Delete from database (cascades to chunks)
         await self.db.delete(document)
         await self.db.flush()

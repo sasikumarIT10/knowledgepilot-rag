@@ -65,13 +65,30 @@ class ChromaVectorStore(BaseVectorStore):
         await loop.run_in_executor(None, self._delete_collection_sync)
     
     def _delete_collection_sync(self) -> None:
-        """Synchronous collection deletion."""
+        """Synchronous collection deletion.
+
+        Raises:
+            Exception: If the collection cannot be deleted.
+        """
         try:
             self.client.delete_collection(self.collection_name)
             self.collection = None
             logger.info("ChromaDB collection deleted", collection=self.collection_name)
+        except ValueError:
+            # Collection does not exist — treat as success
+            self.collection = None
+            logger.info(
+                "ChromaDB collection did not exist, nothing to delete",
+                collection=self.collection_name,
+            )
         except Exception as e:
-            logger.warning("Failed to delete collection", error=str(e))
+            logger.error(
+                "Failed to delete ChromaDB collection",
+                collection=self.collection_name,
+                error=str(e),
+                exc_info=True,
+            )
+            raise
     
     async def add(
         self,
@@ -158,7 +175,13 @@ class ChromaVectorStore(BaseVectorStore):
     ) -> None:
         """Synchronous update operation."""
         if self.collection is None:
-            return
+            logger.error(
+                "Cannot update vectors: ChromaDB collection is not initialized",
+                ids_count=len(ids),
+            )
+            raise RuntimeError(
+                "Vector store collection is not initialized. Call create_collection() first."
+            )
         
         update_kwargs: dict[str, Any] = {"ids": ids}
         
@@ -192,6 +215,11 @@ class ChromaVectorStore(BaseVectorStore):
     def _delete_sync(self, ids: list[str]) -> None:
         """Synchronous delete operation."""
         if self.collection is None:
+            logger.warning(
+                "Delete called on uninitialized collection — nothing to delete",
+                collection=self.collection_name,
+                ids_count=len(ids),
+            )
             return
         
         self.collection.delete(ids=ids)
@@ -221,6 +249,10 @@ class ChromaVectorStore(BaseVectorStore):
     ) -> list[SearchResult]:
         """Synchronous search operation."""
         if self.collection is None:
+            logger.warning(
+                "Search called on uninitialized collection — returning empty results",
+                collection=self.collection_name,
+            )
             return []
         
         # Build where clause for filtering
@@ -325,6 +357,11 @@ class ChromaVectorStore(BaseVectorStore):
     ) -> int:
         """Synchronous delete by metadata operation."""
         if self.collection is None:
+            logger.warning(
+                "Delete by metadata called on uninitialized collection",
+                collection=self.collection_name,
+                filter_metadata=filter_metadata,
+            )
             return 0
         
         # Get matching IDs first
